@@ -283,7 +283,7 @@ def training():
             "P(minor)": (num_minor_chords + a) / (num_major_chords + num_minor_chords + (a*k)),
             "P(minor 3rd | minor)": (num_minor_chords_with_minor_3rd + a) / (num_minor_chords + (a*k)),
             "P(no minor 3rd | minor)": (num_minor_chords - num_minor_chords_with_minor_3rd + a) / (num_minor_chords + (a*k)),
-            "P(major 3rd | minor)": (num_minor_chords_with_minor_3rd + a) / (num_minor_chords + (a*k)),
+            "P(major 3rd | minor)": (num_minor_chords_with_major_3rd + a) / (num_minor_chords + (a*k)),
             "P(no major 3rd | minor)": (num_minor_chords - num_minor_chords_with_major_3rd + a) / (num_minor_chords + (a*k)),
             "P(perfect 5th | minor)": (num_minor_chords_with_perfect_5th + a) / (num_minor_chords + (a*k)),
             "P(no perfect 5th | minor)": (num_minor_chords - num_minor_chords_with_perfect_5th + a) / (num_minor_chords + (a*k)),
