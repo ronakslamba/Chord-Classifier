@@ -12,10 +12,17 @@ Suggested chord: C major
 
 ### 1. Input
 
-A chord is entered as six characters, one per string from low E to high E (standard tuning: E A D G B E).
+A chord is entered as six values, one per string from low E to high E (standard tuning: E A D G B E).
 
-- `0`–`9`: the fret played on that string (`0` = open string)
+- `0`–`24`: the fret played on that string (`0` = open string)
 - `x`: the string is muted
+
+There are two ways to enter a chord:
+
+- **Compact:** six characters with no separators, such as `x32010`. This works only for frets 0–9.
+- **Separated:** values split by spaces or commas, such as `x 3 2 0 1 0` or `8,10,10,9,8,8`. Use this form for frets 10 and up.
+
+If the input has the wrong number of strings, a character other than a digit or `x`, a fret above 24, or every string muted, the program explains the problem and asks again. Type `q` at the prompt to quit.
 
 For example, `x32010` is a C major chord: low E muted, A string 3rd fret (C), D string 2nd fret (E), G string open (G), B string 1st fret (C), high E open (E).
 
@@ -75,23 +82,98 @@ cd Chord-Classifier
 python3 chord-classifier.py
 ```
 
+To run the test set instead of entering a chord:
+
+```
+python3 chord-classifier.py test
+```
+
+## Testing
+
+Test mode runs the classifier on every chord in `TEST_CHORDS`, a list in `chord-classifier.py`, and reports how many it identified correctly. The test set is meant to be mostly voicings that are not in `guitar.json`, so the result measures how well the model handles chords it hasn't seen.
+
+Each test chord is a `(voicing, root, suffix)` entry:
+
+```python
+TEST_CHORDS = [
+    ("022100",           "E",  "major"),
+    ("x 13 15 15 14 13", "Bb", "minor"),
+]
+```
+
+- **voicing:** the same format as typing a chord in: compact (`022100`) or separated (`x 13 15 15 14 13`)
+- **root:** the correct root note, with sharps or flats (`A#` and `Bb` are treated as the same note)
+- **suffix:** `major` or `minor`
+
+A test chord counts as correct only when both the root and the quality match. The report lists every missed chord, then the overall accuracy and how the misses break down:
+
+```
+Missed chords:
+  xx777x               expected D major    got A major
+
+85.7% accuracy on 7 test chords (6/7 correct)
+  right root, wrong quality: 0
+  wrong root:                1
+```
+
+If a test entry has an invalid voicing, root, or suffix, the run stops with an error naming that entry. This keeps a typo from quietly counting as a miss.
+
+### Generated Test Set
+
+Instead of being typed out one by one, the test chords are generated from movable chord shapes. Each shape in `CHORD_SHAPES` is written in open position (barre at fret 0) and records which string holds the root:
+
+```python
+"e-barre": {
+    "root_string": 0,                # root is on the low E string
+    "major": [0, 2, 2, 1, 0, 0],     # open E major
+    "minor": [0, 2, 2, 0, 0, 0],     # open E minor
+},
+```
+
+`create_chord_shapes(shape, quality)` slides the shape up the neck one fret at a time, from open position until its highest note would pass fret 24. It names each chord by the note on the root string, and returns entries in the usual `(voicing, root, suffix)` format:
+
+```python
+create_chord_shapes("e-barre", "major")
+# [("0 2 2 1 0 0", "E", "major"), ("1 3 3 2 1 1", "F", "major"), ...]
+```
+
+The current test set includes conventional barre and triad chord shapes, but also less conventional shapes with non-root bass notes and shapes with no fifth played:
+
+| Shape | Description |
+| --- | --- |
+| `e-barre` | Full barre chord, root on the low E string |
+| `a-barre` | Barre chord, root on the A string |
+| `d-triad` | Three-note triad, root on the D string |
+| `g-triad` | Three-note triad, root on the G string |
+| `d-triad-5th-on-a` | D-string triad with the 5th added below it on the A string |
+| `g-triad-5th-on-d` | G-string triad with the 5th added below it on the D string |
+| `reverse-triad-root-on-b` | 5th on D, 3rd on G, root on B (root on top, not in the bass) |
+| `d-root-g-3rd` | Root on D and 3rd on G only, with no 5th |
+
+To add a shape, add an entry to `CHORD_SHAPES` and two `*create_chord_shapes(...)` lines (major and minor) to `TEST_CHORDS`. Individual voicings can still be added to `TEST_CHORDS` directly.
+
+### Results
+
+```
+100.0% accuracy on 369 test chords (369/369 correct)
+  right root, wrong quality: 0
+  wrong root:                0
+```
+
+Some of these voicings, such as open-position and standard barre shapes, also appear in `guitar.json`, so this is not a fully held-out test. The less common shapes (5th below the triad, root on top, no 5th) are a better measure of how the model handles voicings it wasn't trained on.
+
 ## Files
 
 | File | Description |
 | --- | --- |
-| `chord-classifier.py` | Feature extraction, training, and classification |
+| `chord-classifier.py` | Input parsing, feature extraction, training, classification, and test mode |
 | `guitar.json` | Chord voicing database used for training |
 
 ## Limitations
 
 - Classifies major and minor chords only.
-- Only single-digit frets (0–9) can be entered.
-- Input other than digits and `x` is not yet validated.
-- An input with every string muted is not handled.
 
 ## Planned Improvements
 
-- Input validation, plus support for frets 10 and up
-- Evaluation on a held-out set of voicings, with accuracy reported here
 - Log probabilities in place of multiplied raw probabilities
 - More chord types: 7th, diminished, and sus chords

@@ -1,10 +1,9 @@
 # CURRENTLY ONLY CLASSIFIES MAJOR & MINOR CHORDS
-# to run:
-#   python3 chord-classifier.py
-# input a chord. for example, a classic C major chord is 'x32010'
+# check README.md
 
 import json
 import math
+import sys
 
 # load the chord database
 with open("guitar.json") as f:
@@ -20,6 +19,16 @@ ALIASES = {
     "F#": "Fsharp", "Gb": "Fsharp",
     "G#": "Ab",
     "A#": "Bb",
+}
+
+# ALIASES translates into the database's names (ex: D# -> Eb), but the model itself names notes with sharps (see notes list)
+# so this goes the other way: flat -> sharp, so a flat like "Bb" can be compared to the model's "A#"
+FLAT_TO_SHARP = {
+    "Db": "C#",
+    "Eb": "D#",
+    "Gb": "F#",
+    "Ab": "G#",
+    "Bb": "A#",
 }
 
 # this database uses the concept of base frets, which I wasn't familiar with until now
@@ -180,7 +189,8 @@ def root_appears_multiple_times(chord, root):
 # test_chord_notes = fret_to_note(test_voicing["frets"])
 # extractor(test_chord_notes, test_key, test_suffix)
 
-def training():
+# verbose = whether to print the probability table (turned off when running tests)
+def training(verbose=True):
     # will take in information and then create tables using Naive Bayes which it wil use 
     # to determine the probability of a chord being a certain type based on its features
 
@@ -295,11 +305,12 @@ def training():
         }
     }
     # test probabilities by printing them out
-    print("Probabilities:")
-    for chord_type in probabilities:
-        print(f"{chord_type}:")
-        for prob in probabilities[chord_type]:
-            print(f"  {prob}: {probabilities[chord_type][prob]}")
+    if verbose:
+        print("Probabilities:")
+        for chord_type in probabilities:
+            print(f"{chord_type}:")
+            for prob in probabilities[chord_type]:
+                print(f"  {prob}: {probabilities[chord_type][prob]}")
 
     # return the probabilities dict to be used by the classify_chord() function.
     return probabilities
@@ -310,7 +321,9 @@ def training():
 # classify a chord based on its features and the training data we collected
 # only takes in a chord and past probabilities from training data
 # reads the notes, tries every combination of root and suffix, outputs the most likely based on its probabillity
-def classify_chord(frets, probabilities):
+# verbose = whether to print the features and scores (turned off when running tests)
+# returns the winner as [root, suffix, score], ex: ["C", "major", 0.34]
+def classify_chord(frets, probabilities, verbose=True):
     # test every different note in chord as root, and test it with major and minor, best probability wins
 
     # convert to notes
@@ -326,22 +339,19 @@ def classify_chord(frets, probabilities):
                 if note not in visited_roots:
                     visited_roots.append(note)
                     # get features assuming 'note' as key
-                    print("\n")
-
                     has_third = check_for_third(chord, note, suffix)
-                    print(f"{note} {suffix} has {suffix} third? {has_third}")
-
                     has_opposite_third = check_for_third(chord, note, other_suffix)
-                    print(f"{note} {suffix} has {other_suffix} third? {has_opposite_third}")
-
                     has_perfect_fifth = check_for_perfect_fifth(chord, note)
-                    print(f"{note} {suffix} has perfect fifth? {has_perfect_fifth}")
-
                     has_bass_as_root = bass_is_root(chord, note)
-                    print(f"{note} {suffix} has bass as root? {has_bass_as_root}")
-
                     has_root_appear_multiple_times = root_appears_multiple_times(chord, note)
-                    print(f"{note} {suffix} has root appear multiple times? {has_root_appear_multiple_times}")
+
+                    if verbose:
+                        print("\n")
+                        print(f"{note} {suffix} has {suffix} third? {has_third}")
+                        print(f"{note} {suffix} has {other_suffix} third? {has_opposite_third}")
+                        print(f"{note} {suffix} has perfect fifth? {has_perfect_fifth}")
+                        print(f"{note} {suffix} has bass as root? {has_bass_as_root}")
+                        print(f"{note} {suffix} has root appear multiple times? {has_root_appear_multiple_times}")
 
                     new_probabilities = []
 
@@ -391,18 +401,21 @@ def classify_chord(frets, probabilities):
     wkey, wsuffix, wprob = sorted_scores[0] # winner, highest prob is first index after sort
 
     # Output winning chord
-    print("\n")
-    print(f"The inputted chord was: {frets}")
-    print(f"The chord is consisted of the notes: {chord}")
-    print(f"{len(sorted_scores)} scores were found")
-    print(f"\n*** The model suggests this is a {wkey} {wsuffix} chord, with a score of {wprob} ***\n")
-    print(f"All scores: ")
-    for i in range(len(sorted_scores)):
-        key, suffix, prob = sorted_scores[i]
-        print(f"#{i+1}: {key} {suffix}, with a score of {prob}")
-    return
+    if verbose:
+        print("\n")
+        print(f"The inputted chord was: {frets}")
+        print(f"The chord is consisted of the notes: {chord}")
+        print(f"{len(sorted_scores)} scores were found")
+        print(f"\n*** The model suggests this is a {wkey} {wsuffix} chord, with a score of {wprob} ***\n")
+        print(f"All scores: ")
+        for i in range(len(sorted_scores)):
+            key, suffix, prob = sorted_scores[i]
+            print(f"#{i+1}: {key} {suffix}, with a score of {prob}")
 
-# some test chords, many of which the model wasn't trained on
+    # return the winner so other code (like run_tests) can check it
+    return [wkey, wsuffix, wprob]
+
+# some test chords, many of which the model wasn't trained on (old)
 # test_frets = [0, 2, 2, 1, 0, 0]    # E major open
 # test_frets = [-1, -1, 0, 7, 6, 5]   # D minor triad
 # test_frets = [-1, -1, -1, 9, 8, 7] # E minor triad
@@ -414,21 +427,272 @@ def classify_chord(frets, probabilities):
 # test_frets = [-1, -1, 7, 7, 7, -1] # d major with A in the bass, d major still wins
 # test_frets = [-1, -1, 2, 2, 2, 0] # a major with E in bass and E appearing twice, a major still wins
 
-test = []
-while 1:
-    test_frets = input("Enter a chord (in form 000000, x = muted): ").lower()
-    if len(test_frets) != 6:
-        print("Invalid chord.")
-        continue
-    break
+MAX_FRET = 24  # most guitars have 21-24 frets
 
-# converts x to -1
-for c in test_frets:
-    test.append(-1 if c == "x" else int(c))   # cast each input char to int
+# parse user input into a list of 6 frets (-1 = muted)
+# accepts two forms:
+#   compact:   x32010            (one character per string, only works for frets 0-9)
+#   separated: x 3 2 0 1 0  or  8,10,10,9,8,8   (needed for frets 10+)
+# raises ValueError with a message explaining what's wrong
+def parse_frets(text):
+    text = text.strip().lower()
+    if not text:
+        raise ValueError("no input given.")
+
+    # if there are any spaces or commas, split on them. otherwise treat each character as a string
+    if any(sep in text for sep in " ,"):
+        tokens = [t for t in text.replace(",", " ").split() if t]
+    else:
+        tokens = list(text)
+
+    if len(tokens) != 6:
+        raise ValueError(f"expected 6 strings, got {len(tokens)}. "
+                         "for frets 10+, separate with spaces or commas (ex: 8 10 10 9 8 8).")
+
+    frets = []
+    for i, token in enumerate(tokens):
+        if token == "x":
+            frets.append(-1)  # x = muted = -1
+        elif token.isdigit():
+            fret = int(token)
+            if fret > MAX_FRET:
+                raise ValueError(f"string {i+1} fret {fret} is too high (max is {MAX_FRET}).")
+            frets.append(fret)
+        else:
+            raise ValueError(f"'{token}' on string {i+1} isn't valid. use a fret number or x for muted.")
+
+    if all(fret == -1 for fret in frets):
+        raise ValueError("all strings are muted. at least one string must be played.")
+
+    return frets
+
+# ======================================================================
+# TEST DATA
+# ======================================================================
+# this is where the test set goes. the model is trained on guitar.json,
+# so ideally most of these are voicings that AREN'T in guitar.json, that way
+# we're measuring how well it handles chords it's never seen (not just memorizing)
+#
+# each entry is (voicing, root, suffix)
+#   voicing: same format as typing a chord in (x32010, or 8 10 10 9 8 8 for frets 10+)
+#   root:    the correct root note. sharps or flats both work, ex: "A#" or "Bb"
+#   suffix:  the correct quality, "major" or "minor"
+#
+# run the tests with:
+#   python3 chord-classifier.py test
+#
+# these are placeholder voicings just to show the format. replace them with the real test set
+
+# CHORD SHAPES FOR TESTING
+# movable chord shapes, written as the open-position version (barre at fret 0)
+# each number is how far above the barre that string is fretted. -1 = muted
+# root_string is which string (0 = low E) has the root note, so we can name the chord
+CHORD_SHAPES = {
+    "e-barre": {
+        "root_string": 0,  # root is on the low E string, 0 = low E
+        "major": [0, 2, 2, 1, 0, 0],  # open E major
+        "minor": [0, 2, 2, 0, 0, 0],  # open E minor
+    },
+    "a-barre": {
+            "root_string": 1,  # root is on the A string
+            "major": [-1, 0, 2, 2, 2, 0],  # open A major
+            "minor": [-1, 0, 2, 2, 1, 0],  # open A minor
+    },
+    "d-triad": {
+            "root_string": 2,  # root is on the D string
+            "major": [-1, -1, 2, 1, 0, -1],  # open E major triad
+            "minor": [-1, -1, 2, 0, 0, -1],  # open E minor triad
+    },
+    "g-triad": {
+                "root_string": 3,  # root is on the G string
+                "major": [-1, -1, -1, 2, 2, 0],  # open A major triad
+                "minor": [-1, -1, -1, 2, 1, 0],  # open A minor triad d-triad-5th-on-a
+    },
+    "d-triad-5th-on-a": {
+                    "root_string": 2,  # root is on the D string, but we start on A
+                    "major": [-1, 2, 2, 1, 0, -1],  # open E major triad (aka B6sus)
+                    "minor": [-1, 2, 2, 0, 0, -1],  # open E minor triad (aka Bsusb6)
+    },
+    "d-triad-5th-on-a": {
+                        "root_string": 2,  # root is on the D string, but we start on A
+                        "major": [-1, 2, 2, 1, 0, -1],  # open E major triad (aka B6sus)
+                        "minor": [-1, 2, 2, 0, 0, -1],  # open E minor triad (aka Bsusb6)
+    },
+    "g-triad-5th-on-d": {
+                            "root_string": 3,  # root is on the g string, but we start on d
+                            "major": [-1, -1, 2, 2, 2, 0],  # open E major triad (aka B6sus)
+                            "minor": [-1, -1, 2, 2, 1, 0],  # open E minor triad (aka Bsusb6)
+    },
+    "reverse-triad-root-on-b": {
+                                "root_string": 4,  # root is on the b string, but we start on d
+                                "major": [-1, -1, 2, 0, 1, -1],  # open C major triad (aka Eb6)
+                                "minor": [-1, -1, 1, 0, 1, -1],  # open C minor triad (aka Emb6)
+    },
+    "d-root-g-3rd": {
+                                    "root_string": 2,  # root is on the d string
+                                    "major": [-1, -1, 2, 1, -1, -1],  # open E major (just root and third)
+                                    "minor": [-1, -1, 2, 0, -1, -1],  # open E minor (just root and third)
+        },
+}
+
+# CREATE CHORD SHAPES FOR TESTING
+# slide a shape up the neck one fret at a time, from open position until it would go past MAX_FRET
+# returns test entries in the same (voicing, root, suffix) format as TEST_CHORDS
+# ex: create_chord_shapes("e-barre", "major") -> [("0 2 2 1 0 0", "E", "major"), ("1 3 3 2 1 1", "F", "major"), ...]
+def create_chord_shapes(shape, quality):
+    offsets = CHORD_SHAPES[shape][quality]
+    root_string = CHORD_SHAPES[shape]["root_string"]
+
+    generated = []
+    # the highest fret in the shape is barre + max(offsets), so stop before that passes MAX_FRET
+    for barre in range(0, MAX_FRET - max(offsets) + 1):
+        # move every played string up by the barre fret, leave muted strings alone
+        frets = [o + barre if o != -1 else -1 for o in offsets]
+        # the root is whatever note is on the root string
+        root = fret_to_note(frets)[root_string]
+        # join with spaces (not compact form) so frets 10+ work with parse_frets
+        voicing = " ".join("x" if f == -1 else str(f) for f in frets)
+        generated.append((voicing, root, quality))
+    # output generated chords
+    # print(f"CHORDS: {generated}")
+    return generated
+
+
+TEST_CHORDS = [
+    # format:
+    # ("022100",           "E",  "major"),  # open E
+    # ("x 13 15 15 14 13", "Bb", "minor"),  # A minor shape barre, 13th fret
+
+    # the * unpacks the returned list so each chord becomes its own entry in TEST_CHORDS
+
+    # TYPICAL chord shapes
+    # e string barre shapes, open position up to MAX_FRET
+    *create_chord_shapes("e-barre", "major"),
+    *create_chord_shapes("e-barre", "minor"),
+    # a string barre shapes, open position up to MAX_FRET
+    *create_chord_shapes("a-barre", "major"),
+    *create_chord_shapes("a-barre", "minor"),
+    # d string triad shapes
+    *create_chord_shapes("d-triad", "major"),
+    *create_chord_shapes("d-triad", "minor"),
+    # g string triad shapes
+    *create_chord_shapes("g-triad", "major"),
+    *create_chord_shapes("g-triad", "minor"),
+
+    # LESS TYPICAL chord shapes
+    # d string triad, but the 5th is played on A string. this is technically a 6sus chord with the 5th as root, but can also be called a root/5th major/minor or just root major/minor chord
+    *create_chord_shapes("d-triad-5th-on-a", "major"),
+    *create_chord_shapes("d-triad-5th-on-a", "minor"),
+    # g string triad, but the 5th is played on D string, same thing as above
+    *create_chord_shapes("g-triad-5th-on-d", "major"),
+    *create_chord_shapes("g-triad-5th-on-d", "minor"),
+    # d string triad, 5th on d, 3rd on g, root on b
+    *create_chord_shapes("reverse-triad-root-on-b", "major"),
+    *create_chord_shapes("reverse-triad-root-on-b", "minor"),
+    # d string root, g string 3rd, no fifth
+    *create_chord_shapes("d-root-g-3rd", "major"),
+    *create_chord_shapes("d-root-g-3rd", "minor"),
+]
+
+# run the model on every chord in test_chords and report how many it got right
+# prints the chords it missed, then the overall accuracy
+def run_tests(test_chords):
+    # train once up front, then reuse the same probabilities for every test chord
+    # verbose=False so it doesn't print the whole probability table
+    probabilities = training(verbose=False)
+
+    # counters for the final report
+    correct = 0
+    right_root_wrong_quality = 0  # ex: expected C major, got C minor (close, but still wrong)
+    misses = []  # every wrong answer, stored as (voicing, expected, predicted) to print at the end
+
+    # enumerate gives us the index too (i), so error messages can say which entry is bad
+    # each entry gets unpacked into its 3 fields
+    for i, (voicing, expected_root, expected_suffix) in enumerate(test_chords):
+
+        # --- step 1: check the test entry itself is valid ---
+        # if there's a typo in the test data, stop and say exactly which entry it is.
+        # otherwise a typo would just quietly count as a miss and make the accuracy look worse than it is
+
+        # turn the voicing string into a fret list, same as when typing a chord in
+        try:
+            frets = parse_frets(voicing)
+        except ValueError as e:
+            raise ValueError(f"test chord #{i+1} ({voicing!r}) is invalid: {e}")
+
+        # the model names notes with sharps only (see notes list), so convert flats to sharps
+        # ex: "Bb" -> "A#". if it's not a flat, .get() just returns it unchanged
+        expected_root = FLAT_TO_SHARP.get(expected_root, expected_root)
+        if expected_root not in notes:
+            raise ValueError(f"test chord #{i+1} ({voicing!r}): {expected_root!r} isn't a valid root note")
+        if expected_suffix not in ("major", "minor"):
+            raise ValueError(f"test chord #{i+1} ({voicing!r}): suffix {expected_suffix!r} must be major or minor")
+
+        # --- step 2: ask the model what it thinks the chord is ---
+        # verbose=False so it doesn't print the features/scores for every single test chord
+        # classify_chord returns [root, suffix, score]; the score isn't needed here
+        root, suffix, score = classify_chord(frets, probabilities, verbose=False)
+
+        # --- step 3: compare the model's answer with the correct answer ---
+        # it only counts as correct if BOTH the root and the quality match
+        if root == expected_root and suffix == expected_suffix:
+            correct += 1
+        else:
+            # track "right root, wrong quality" separately since it's a different kind of mistake
+            # (it found the root but mixed up major/minor, vs. getting the root itself wrong)
+            if root == expected_root:
+                right_root_wrong_quality += 1
+            misses.append((voicing, f"{expected_root} {expected_suffix}", f"{root} {suffix}"))
+
+    # --- step 4: report the results ---
+    total = len(test_chords)
+    accuracy = correct / total * 100  # as a percentage
+
+    # list every miss first so it's easy to see which chords are tripping the model up
+    # :<20 and :<10 pad the text with spaces so the columns line up
+    if misses:
+        print("Missed chords:")
+        for voicing, expected, predicted in misses:
+            print(f"  {voicing:<20} expected {expected:<10} got {predicted}")
+        print()
+
+    # :.1f rounds to 1 decimal place, ex: 95.238 -> 95.2
+    print(f"{accuracy:.1f}% accuracy on {total} test chords ({correct}/{total} correct)")
+    print(f"  right root, wrong quality: {right_root_wrong_quality}")
+    # every miss is either "right root, wrong quality" or "wrong root", so the rest are wrong root
+    print(f"  wrong root:                {len(misses) - right_root_wrong_quality}")
+
+# test mode: "python3 chord-classifier.py test" runs the test set instead of asking for a chord
+# sys.argv is the list of words typed on the command line: ["chord-classifier.py", "test"]
+# so sys.argv[1:] is everything after the script name
+if sys.argv[1:] == ["test"]:
+    run_tests(TEST_CHORDS)
+    raise SystemExit  # stop here, skip the normal chord prompt below
+
+# normal mode: ask for a chord until a valid one is entered
+while 1:
+    try:
+        raw = input("Enter a chord (ex: x32010, or 8 10 10 9 8 8 for frets 10+; x = muted; q = quit): ")
+        # typing q (any case, surrounding spaces ignored) exits the program
+        if raw.strip().lower() == "q":
+            raise SystemExit
+        test = parse_frets(raw)
+    except ValueError as e:
+        print(f"Invalid chord: {e}")
+        continue
+    except (EOFError, KeyboardInterrupt):
+        print()
+        raise SystemExit
+    break
 
 # print(f"test: {test}")
 
 training_data = training()
 classify_chord(test, training_data)
+dog = create_chord_shapes("e-barre", "major")
 
 # works for major and minor chords
+
+# to do next: 
+#   build a real test set for run_tests (see TEST_CHORDS)
+#   log probabilities instead of multiplication
