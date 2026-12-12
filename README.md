@@ -5,7 +5,8 @@ A Naive Bayes classifier, written from scratch in pure Python with no external l
 ```
 $ python3 chord-classifier.py
 Enter a chord voicing: x32010
-Suggested chord: C major
+
+*** The model suggests this is a C major chord (99.2% confidence) ***
 ```
 
 ## How It Works
@@ -64,9 +65,43 @@ Smoothing keeps a feature that never appeared in training from forcing a probabi
 
 Under the Naive Bayes assumption, features are treated as independent given the class, so each hypothesis is scored as:
 
-$$\text{score}(r, c) = P(c) \prod_{i=1}^{5} P(f_i \mid c)$$
+$$P(c) \prod_{i=1}^{5} P(f_i \mid c)$$
 
-The highest-scoring root and quality is returned as the suggested chord.
+#### Log Probabilities
+
+Multiplying many probabilities below 1 produces very small numbers, which can lose precision or underflow to zero as more features are added. The classifier instead adds their logarithms:
+
+$$\text{score}(r, c) = \log P(c) + \sum_{i=1}^{5} \log P(f_i \mid c)$$
+
+Because the logarithm is increasing, the hypothesis with the highest log score is the same one that would have the highest product. Log scores are always negative; values closer to zero are more likely.
+
+#### Normalizing to Percentages
+
+Log scores rank the hypotheses, but they don't say how confident the model is. To get a confidence, the scores are converted back to probabilities and normalized so that every hypothesis for the chord adds up to 100% (a softmax):
+
+$$P(r, c \mid \text{chord}) = \frac{e^{\text{score}(r, c)}}{\sum_{(r', c')} e^{\text{score}(r', c')}}$$
+
+Before exponentiating, the highest score is subtracted from every score (the log-sum-exp trick). This leaves the percentages unchanged, since the shift cancels out in the fraction, but keeps the winner at $e^0 = 1$, so no value underflows to zero.
+
+The percentages are relative to the hypotheses tried for that chord: they compare the candidate roots and qualities against each other. They are not the probability that the chord is major or minor at all.
+
+#### Output
+
+The highest-scoring root and quality is returned as the suggested chord, along with its confidence. Every hypothesis is listed with its percentage and log score:
+
+```
+*** The model suggests this is a C major chord (99.2% confidence) ***
+
+All scores:
+#1: C major, 99.2% (log score -1.065)
+#2: E minor, 0.7% (log score -5.998)
+#3: C minor, 0.0% (log score -9.042)
+#4: G minor, 0.0% (log score -11.882)
+#5: E major, 0.0% (log score -13.859)
+#6: G major, 0.0% (log score -13.859)
+```
+
+`classify_chord` returns the winner as `[root, suffix, log_score, percent]`, for example `["C", "major", -1.065, 99.2]`.
 
 ## Data
 
@@ -152,6 +187,8 @@ The current test set includes conventional barre and triad chord shapes, but als
 
 To add a shape, add an entry to `CHORD_SHAPES` and two `*create_chord_shapes(...)` lines (major and minor) to `TEST_CHORDS`. Individual voicings can still be added to `TEST_CHORDS` directly.
 
+oolimo.com (https://www.oolimo.com/en/guitar-chords/analyze) is a guitar chord analyzer that was used to help validate test chord shapes.
+
 ### Results
 
 ```
@@ -175,5 +212,4 @@ Some of these voicings, such as open-position and standard barre shapes, also ap
 
 ## Planned Improvements
 
-- Log probabilities in place of multiplied raw probabilities
 - More chord types: 7th, diminished, and sus chords

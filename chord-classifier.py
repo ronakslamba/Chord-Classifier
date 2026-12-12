@@ -58,13 +58,6 @@ def get_chord(key, suffix):
                 voicings.append(new_p)
             return voicings
 
-# Test get_chord function
-# print("Testing get_chord function...")
-# test_key = "A"
-# test_suffix = "minor"
-# for p in get_chord(test_key, test_suffix):
-#     print(f"{test_key} {test_suffix}: {p['frets']}")
-
 # turn fret numbers from one chord into list of notes
 def fret_to_note(frets):
     chord_notes = []
@@ -97,30 +90,6 @@ def fret_to_note(frets):
                 note_index = (notes.index("E") + fret) % 12
                 chord_notes.append(notes[note_index])
     return chord_notes
-
-# Test fret_to_note function
-# print("Testing fret_to_note function...")
-# voicings = get_chord(test_key, test_suffix)
-# for p in voicings:
-#     notes_list = fret_to_note(p["frets"])
-#     print(f"{test_key} {test_suffix}: {notes_list}")
-
-# UNUSED
-# def extractor(chord, root, suffix):
-#     # this function takes the notes of a chord and it's root note/key and suffix, and determines information about it 
-#     # this is the home function that calls different helper functions
-#     # eventually this function will be used by training() to teach the model about common features of certain chords
-#     # criteria to check for:
-#         # if major chord - check if there's a major 3rd
-#         # if minor chord - check if there's a minor 3rd
-#         # check if the lowest played note is the root note 
-#         # check if it has a perfect 5th
-#     print(f"extractor() called with chord: {root} {suffix}: {chord}")
-#     print(f"Third is present: {check_for_third(chord, root, suffix)}")
-#     print(f"Perfect fifth is present: {check_for_perfect_fifth(chord, root)}")
-#     print(f"Bass is root: {bass_is_root(chord, root)}")
-#     print(f"Root appears multiple times: {root_appears_multiple_times(chord, root)}")
-#     return
 
 # check for major or minor 3rd (most chords have one)
 def check_for_third(chord, root, suffix):
@@ -180,14 +149,6 @@ def root_appears_multiple_times(chord, root):
         return True
     else:
         return False
-
-# Test fret_to_note function
-# print("Testing fret_to_note function...")
-# voicings = get_chord(test_key, test_suffix)
-# test_voicing = voicings[0]
-# test_voicing = voicings[2]
-# test_chord_notes = fret_to_note(test_voicing["frets"])
-# extractor(test_chord_notes, test_key, test_suffix)
 
 # verbose = whether to print the probability table (turned off when running tests)
 def training(verbose=True):
@@ -256,20 +217,6 @@ def training(verbose=True):
             if root_appears_multiple_times(chord_notes, key):
                 num_minor_chords_with_root_multiple_times += 1
 
-    # now we have our numbers, we can calculate the probabilities and store them in a table for later use
-    # print the numbers to see if they make sense
-    # print(f"Number of major chords: {num_major_chords}")
-    # print(f"Number of major chords with major 3rd: {num_major_chords_with_major_3rd}")
-    # print(f"Number of major chords with perfect 5th: {num_major_chords_with_perfect_5th}")
-    # print(f"Number of major chords with bass is root: {num_major_chords_with_bass_is_root}")
-    # print(f"Number of major chords with root appears multiple times: {num_major_chords_with_root_multiple_times}")
-
-    # print(f"Number of minor chords: {num_minor_chords}")
-    # print(f"Number of minor chords with minor 3rd: {num_minor_chords_with_minor_3rd}")
-    # print(f"Number of minor chords with perfect 5th: {num_minor_chords_with_perfect_5th}")
-    # print(f"Number of minor chords with bass is root: {num_minor_chords_with_bass_is_root}")
-    # print(f"Number of minor chords with root appears multiple times: {num_minor_chords_with_root_multiple_times}")
-
     # now we can calculate the probabilities based on the numbers we collected
     # for laplace smoothing:
     a = 1   
@@ -315,14 +262,11 @@ def training(verbose=True):
     # return the probabilities dict to be used by the classify_chord() function.
     return probabilities
 
-# test training data collection
-# training()
-
 # classify a chord based on its features and the training data we collected
 # only takes in a chord and past probabilities from training data
 # reads the notes, tries every combination of root and suffix, outputs the most likely based on its probabillity
 # verbose = whether to print the features and scores (turned off when running tests)
-# returns the winner as [root, suffix, score], ex: ["C", "major", 0.34]
+# returns the winner as [root, suffix, log_score, percent], ex: ["C", "major", -1.08, 77.3]
 def classify_chord(frets, probabilities, verbose=True):
     # test every different note in chord as root, and test it with major and minor, best probability wins
 
@@ -389,16 +333,29 @@ def classify_chord(frets, probabilities, verbose=True):
                     # in form (key, suffix, probability)
                     # print("Suffix, probabilities, and final probability:")
                     # print(suffix, new_probabilities, math.prod(new_probabilities))
-                    chord_scores.append([note, suffix, math.prod(new_probabilities)])
 
-    # Sort greatest to least
-    # this line was sorting alphabetically in reverse, so it was picking F every time because it comes last alphabetically..
-    # sorted_probabilities = sorted(chord_probabilities, reverse=True)
+                    # chord_scores.append([note, suffix, math.prod(new_probabilities)])
+
+                    # changed to do log addition instead of multiplication
+                    chord_scores.append([note, suffix, sum(math.log(p) for p in     new_probabilities)])
 
     # correctly sorts greatest to least
     # inline lambda function to sort the list by scores (second index)
     sorted_scores = sorted(chord_scores, key=lambda x: x[2], reverse=True)
-    wkey, wsuffix, wprob = sorted_scores[0] # winner, highest prob is first index after sort
+
+    # convert log scores into percentages (softmax)
+    # exp(log score) gives back the original product, then dividing by the total makes them add up to 100%
+    # subtract the highest score first so exp() can't underflow to 0 (log-sum-exp trick)
+    # this doesn't change the ratios between candidates, it just keeps the numbers in a safe range
+    max_score = sorted_scores[0][2]  # list is sorted, so the first entry has the highest score
+    exp_scores = [math.exp(s[2] - max_score) for s in sorted_scores]
+
+    # divide each one by the total so all candidates add up to 100%
+    total = sum(exp_scores)
+    for entry, e in zip(sorted_scores, exp_scores):
+        entry.append(e / total * 100)  # each entry is now [root, suffix, log_score, percent]
+
+    wkey, wsuffix, wscore, wpct = sorted_scores[0] # winner, highest score is first index after sort
 
     # Output winning chord
     if verbose:
@@ -406,26 +363,15 @@ def classify_chord(frets, probabilities, verbose=True):
         print(f"The inputted chord was: {frets}")
         print(f"The chord is consisted of the notes: {chord}")
         print(f"{len(sorted_scores)} scores were found")
-        print(f"\n*** The model suggests this is a {wkey} {wsuffix} chord, with a score of {wprob} ***\n")
+        # :.1f rounds to 1 decimal place
+        print(f"\n*** The model suggests this is a {wkey} {wsuffix} chord ({wpct:.1f}% confidence) ***\n")
         print(f"All scores: ")
-        for i in range(len(sorted_scores)):
-            key, suffix, prob = sorted_scores[i]
-            print(f"#{i+1}: {key} {suffix}, with a score of {prob}")
+        for i, (key, suffix, score, pct) in enumerate(sorted_scores):
+            print(f"#{i+1}: {key} {suffix}, {pct:.1f}% (log score {score:.3f})")
 
     # return the winner so other code (like run_tests) can check it
-    return [wkey, wsuffix, wprob]
-
-# some test chords, many of which the model wasn't trained on (old)
-# test_frets = [0, 2, 2, 1, 0, 0]    # E major open
-# test_frets = [-1, -1, 0, 7, 6, 5]   # D minor triad
-# test_frets = [-1, -1, -1, 9, 8, 7] # E minor triad
-# test_frets = [5, 7, -1, -1, -1, -1] # should be tie between A major, A minor, it's an A5 chord
-# test_frets = [-1, 5, 7, 5, 6, 5] # d minor 7, d minor should win
-# test_frets = [-1, 5, 7, 5, 7, 5] # d major 7, d major should win
-# test_frets = [-1, 2, 3, 4, 3, 1] # b dim, b minor should win
-# test_frets = [-1, 2, 5, 4, 4, 3] # b aug, b major should win
-# test_frets = [-1, -1, 7, 7, 7, -1] # d major with A in the bass, d major still wins
-# test_frets = [-1, -1, 2, 2, 2, 0] # a major with E in bass and E appearing twice, a major still wins
+    # returns [root, suffix, log_score, percent]
+    return [wkey, wsuffix, wscore, wpct]
 
 MAX_FRET = 24  # most guitars have 21-24 frets
 
@@ -480,8 +426,6 @@ def parse_frets(text):
 #
 # run the tests with:
 #   python3 chord-classifier.py test
-#
-# these are placeholder voicings just to show the format. replace them with the real test set
 
 # CHORD SHAPES FOR TESTING
 # movable chord shapes, written as the open-position version (barre at fret 0)
@@ -630,8 +574,9 @@ def run_tests(test_chords):
 
         # --- step 2: ask the model what it thinks the chord is ---
         # verbose=False so it doesn't print the features/scores for every single test chord
-        # classify_chord returns [root, suffix, score]; the score isn't needed here
-        root, suffix, score = classify_chord(frets, probabilities, verbose=False)
+        # classify_chord returns [root, suffix, log_score, percent]; only root and suffix are needed here
+        # _ means "ignore this value"
+        root, suffix, _, _ = classify_chord(frets, probabilities, verbose=False)
 
         # --- step 3: compare the model's answer with the correct answer ---
         # it only counts as correct if BOTH the root and the quality match
@@ -689,10 +634,8 @@ while 1:
 
 training_data = training()
 classify_chord(test, training_data)
-dog = create_chord_shapes("e-barre", "major")
 
 # works for major and minor chords
 
 # to do next: 
-#   build a real test set for run_tests (see TEST_CHORDS)
-#   log probabilities instead of multiplication
+#   add more chord types?
